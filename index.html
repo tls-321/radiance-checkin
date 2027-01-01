@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radiance QR Check-In</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f5f7fb;
+      color: #1f2937;
+      display: flex;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; text-align: center; }
+    .sub { margin: 0 0 16px; font-size: 13px; color: #6b7280; text-align: center; }
+    #reader { width: 100%; border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+    .manual-row { display: flex; gap: 8px; margin-bottom: 14px; }
+    input {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 15px;
+    }
+    button {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status-box {
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      line-height: 1.45;
+      background: #f3f4f6;
+      color: #111827;
+      min-height: 48px;
+    }
+    .ok { background: #dcfce7; color: #166534; }
+    .warn { background: #fef9c3; color: #854d0e; }
+    .err { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Radiance Check-In</h1>
+    <p class="sub">Point camera at attendee QR code</p>
+
+    <div id="reader"></div>
+
+    <div class="manual-row">
+      <input id="manualInput" type="text" placeholder="Type code (e.g. RAD-001)" />
+      <button id="checkBtn" type="button">Check In</button>
+    </div>
+
+    <div id="statusBox" class="status-box">Ready to scan...</div>
+  </div>
+
+  <script>
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyn5e3cfJVxMaXzW_tc1LRFUXizf87V-ThN_CWO1QMsKGxVqJE7QDm4yLoTJIXaPkON/exec";
+
+    const statusBox = document.getElementById("statusBox");
+    const manualInput = document.getElementById("manualInput");
+    const checkBtn = document.getElementById("checkBtn");
+
+    let isProcessing = false;
+    let lastCode = "";
+    let lastScanTime = 0;
+
+    function setStatus(text, typeClass = "") {
+      statusBox.className = "status-box " + typeClass;
+      statusBox.textContent = text;
+    }
+
+    async function processCode(rawCode) {
+      const code = String(rawCode || "").trim();
+      if (!code || isProcessing) return;
+
+      const now = Date.now();
+      if (code === lastCode && now - lastScanTime < 2500) return;
+
+      isProcessing = true;
+      lastCode = code;
+      lastScanTime = now;
+      checkBtn.disabled = true;
+      setStatus("Checking code: " + code + "...", "");
+
+      try {
+        const url = `${APPS_SCRIPT_URL}?code=${encodeURIComponent(code)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        const text = data.msg || data.message || "No response message.";
+
+        if (!data.ok) {
+          const isAlreadySignedIn = String(text).toUpperCase().startsWith("ALREADY SIGNED IN");
+          setStatus(text, isAlreadySignedIn ? "warn" : "err");
+        } else {
+          setStatus(text, "ok");
+        }
+      } catch (err) {
+        setStatus("Network/script error: " + err.message, "err");
+      } finally {
+        checkBtn.disabled = false;
+        setTimeout(() => { isProcessing = false; }, 1200);
+      }
+    }
+
+    checkBtn.addEventListener("click", () => {
+      processCode(manualInput.value);
+      manualInput.value = "";
+    });
+
+    manualInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        processCode(manualInput.value);
+        manualInput.value = "";
+      }
+    });
+
+    const scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 220 }, false);
+    scanner.render((decodedText) => processCode(decodedText));
+  </script>
+</body>
+</html>
